@@ -126,6 +126,44 @@ case "${1:-help}" in
         echo "Running containers:"
         docker ps --filter "name=clawfactory-" --format "table {{.Names}}\t{{.Status}}" 2>/dev/null || echo "  (none)"
         ;;
+    snapshot)
+        subcommand="${2:-help}"
+        case "$subcommand" in
+            keygen)
+                # Generate snapshot encryption key
+                CONTROLLER_ENV="${SCRIPT_DIR}/secrets/${INSTANCE_NAME}/controller.env"
+                if [[ ! -f "$CONTROLLER_ENV" ]]; then
+                    echo "Error: Controller env file not found: $CONTROLLER_ENV"
+                    exit 1
+                fi
+
+                # Generate a random 32-byte hex key
+                SNAPSHOT_KEY=$(openssl rand -hex 32)
+
+                # Check if key already exists
+                if grep -q "SNAPSHOT_ENCRYPTION_KEY=" "$CONTROLLER_ENV"; then
+                    echo "Snapshot encryption key already exists in $CONTROLLER_ENV"
+                    echo "Current key: $(grep SNAPSHOT_ENCRYPTION_KEY= "$CONTROLLER_ENV" | cut -d= -f2)"
+                else
+                    # Add key to controller.env
+                    echo "" >> "$CONTROLLER_ENV"
+                    echo "# Snapshot encryption key" >> "$CONTROLLER_ENV"
+                    echo "SNAPSHOT_ENCRYPTION_KEY=$SNAPSHOT_KEY" >> "$CONTROLLER_ENV"
+                    echo "✓ Generated snapshot encryption key: $SNAPSHOT_KEY"
+                    echo "✓ Saved to: $CONTROLLER_ENV"
+                    echo ""
+                    echo "Restart the controller to apply:"
+                    echo "  ./clawfactory.sh restart"
+                fi
+                ;;
+            *)
+                echo "Usage: ./clawfactory.sh snapshot keygen"
+                echo ""
+                echo "Subcommands:"
+                echo "  keygen    Generate snapshot encryption key"
+                ;;
+        esac
+        ;;
     *)
         echo "ClawFactory - Agent Runtime [${INSTANCE_NAME}]"
         echo ""

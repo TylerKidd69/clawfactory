@@ -165,7 +165,7 @@ services:
       # Snapshots directory
       - ./snapshots/${INSTANCE_NAME:-default}:/srv/snapshots:rw
       # Secrets (for snapshot encryption key)
-      - ./secrets/${INSTANCE_NAME:-default}:/srv/secrets:ro
+      - ./secrets/${INSTANCE_NAME:-default}:/srv/secrets:rw
       # Audit log
       - ./audit:/srv/audit:rw
       # Docker socket for restarting gateway

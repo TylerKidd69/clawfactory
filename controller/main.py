@@ -39,6 +39,29 @@ CONTROLLER_API_TOKEN = os.environ.get("CONTROLLER_API_TOKEN", "")
 SNAPSHOTS_DIR = Path(os.environ.get("SNAPSHOTS_DIR", "/srv/snapshots"))
 AGE_KEY = Path(os.environ.get("AGE_KEY", "/srv/secrets/snapshot.key"))
 
+# Initialize AGE key from environment variable if provided
+SNAPSHOT_ENCRYPTION_KEY = os.environ.get("SNAPSHOT_ENCRYPTION_KEY", "")
+if SNAPSHOT_ENCRYPTION_KEY and not AGE_KEY.exists():
+    # Ensure parent directory exists
+    AGE_KEY.parent.mkdir(parents=True, exist_ok=True)
+
+    # Generate a proper age key using age-keygen
+    import subprocess
+    try:
+        result = subprocess.run(
+            ["age-keygen"],
+            capture_output=True,
+            text=True,
+            check=True
+        )
+        # Write the generated key to file
+        with open(AGE_KEY, "w") as f:
+            f.write(result.stdout)
+        print(f"[startup] Generated age encryption key at {AGE_KEY}")
+    except (subprocess.CalledProcessError, FileNotFoundError) as e:
+        print(f"[startup] Warning: Could not generate age key: {e}")
+        print(f"[startup] Snapshots will be unavailable until key is generated")
+
 # Detect offline mode (no GitHub configured)
 OFFLINE_MODE = not GITHUB_REPO or GITHUB_REPO.strip() == "" or "/" not in GITHUB_REPO
 

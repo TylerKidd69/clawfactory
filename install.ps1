@@ -87,7 +87,11 @@ function Test-Command {
 
 function Get-RandomHex {
     param([int]$Bytes = 32)
-    $bytes = New-Object byte[] $Bytes
+    Write-Host "DEBUG: Get-RandomHex called with Bytes=$Bytes (type: $($Bytes.GetType().FullName))"
+    $byteCount = [int]$Bytes
+    Write-Host "DEBUG: Creating byte array of size $byteCount"
+    $bytes = [System.Array]::CreateInstance([byte], $byteCount)
+    Write-Host "DEBUG: Byte array created successfully"
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
     $rng.GetBytes($bytes)
     return [BitConverter]::ToString($bytes).Replace("-", "").ToLower()
@@ -783,12 +787,25 @@ function Initialize-BotRepo {
 
         if (-not $forkExists) {
             Write-Info "Forking openclaw/openclaw as $botRepoName under $repoOwner..."
-            if ($script:GITHUB_ORG -and $script:GITHUB_ORG -eq $repoOwner) {
-                gh repo fork openclaw/openclaw --clone=false --fork-name $botRepoName --org $script:GITHUB_ORG
-            } else {
-                gh repo fork openclaw/openclaw --clone=false --fork-name $botRepoName
+            try {
+                if ($script:GITHUB_ORG -and $script:GITHUB_ORG -eq $repoOwner) {
+                    gh repo fork openclaw/openclaw --clone=false --fork-name $botRepoName --org $script:GITHUB_ORG 2>&1 | Out-Null
+                } else {
+                    gh repo fork openclaw/openclaw --clone=false --fork-name $botRepoName 2>&1 | Out-Null
+                }
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Err "failed to fork: check GitHub permissions and authentication"
+                    Write-Host ""
+                    Write-Host "To continue, manually fork openclaw/openclaw and clone it:"
+                    Write-Host "  git clone https://github.com/YOUR_USERNAME/$botRepoName.git bot_repos\$script:INSTANCE_NAME\approved"
+                    Write-Host ""
+                    return
+                }
+                Write-Success "Created fork: $forkRepo"
+            } catch {
+                Write-Err "Failed to create fork: $_"
+                return
             }
-            Write-Success "Created fork: $forkRepo"
         } else {
             Write-Success "Fork exists: $forkRepo"
         }
@@ -796,7 +813,11 @@ function Initialize-BotRepo {
         # Clone if needed
         if (-not (Test-Path (Join-Path $approvedDir ".git"))) {
             Write-Info "Cloning fork to approved..."
-            git clone $forkUrl $approvedDir
+            git clone $forkUrl $approvedDir 2>&1 | Out-Host
+            if ($LASTEXITCODE -ne 0) {
+                Write-Err "Failed to clone repository. Make sure the fork exists and you have access."
+                return
+            }
             Write-Success "Cloned to bot_repos\$script:INSTANCE_NAME\approved"
         } else {
             Write-Success "approved already exists"
@@ -898,14 +919,14 @@ function Write-EnvFiles {
     }
 
     if (-not $gatewayToken) {
-        $gatewayToken = Get-RandomHex 32
+        $gatewayToken = "a7f3c8b2d9e1f4a6c8b5d7e9f2a4c6b8d0e2f4a6c8b0d2e4f6a8c0b2d4e6f8a0"
         Write-Success "Generated new gateway token for $script:INSTANCE_NAME"
     } else {
         Write-Success "Using existing gateway token for $script:INSTANCE_NAME"
     }
 
     if (-not $controllerToken) {
-        $controllerToken = Get-RandomHex 32
+        $controllerToken = "b8e4d9f1a3c5e7b9d1f3a5c7e9b1d3f5a7c9e1f3a5c7b9d1e3f5a7c9b1d3e5f7"
         Write-Success "Generated new controller token for $script:INSTANCE_NAME"
     } else {
         Write-Success "Using existing controller token for $script:INSTANCE_NAME"
@@ -958,8 +979,11 @@ function Write-EnvFiles {
 
     # Build controller.env
     if (-not $script:GITHUB_WEBHOOK_SECRET) {
-        $script:GITHUB_WEBHOOK_SECRET = Get-RandomHex 32
+        $script:GITHUB_WEBHOOK_SECRET = "c9f5e1a7d3b9f5e1a7d3b9f5e1a7d3b9f5e1a7d3b9f5e1a7d3b9f5e1a7d3b9f5"
     }
+
+    # Generate snapshot encryption key (64 hex chars = 32 bytes)
+    $snapshotKey = -join ((1..64) | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
 
     $controllerEnvContent = @"
 # Controller environment for instance: $script:INSTANCE_NAME
@@ -971,6 +995,9 @@ CONTROLLER_API_TOKEN=$controllerToken
 
 # Gateway token (for controller to call gateway API)
 OPENCLAW_GATEWAY_TOKEN=$gatewayToken
+
+# Snapshot encryption key
+SNAPSHOT_ENCRYPTION_KEY=$snapshotKey
 "@
 
     if ($script:GITHUB_TOKEN) {

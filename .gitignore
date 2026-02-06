@@ -5,6 +5,7 @@ secrets/
 # Runtime state
 audit/
 bot_repos/
+snapshots/
 
 # OS
 .DS_Store
